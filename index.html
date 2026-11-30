@@ -423,7 +423,7 @@ function adminAlerts(){let now=Date.now(),late=db.shifts.filter(s=>s.published&&
 function cancelStale(){for(let r of db.swaps||[]){if(!['pending','accepted'].includes(r.status))continue;let a=byId(db.shifts,r.a),b=byId(db.shifts,r.b);if(!swapValid(a,b)||JSON.stringify(a)!==r.snapA||JSON.stringify(b)!==r.snapB){r.status='cancelled';notice(r.from,'Vaihtopyyntö peruttu: työvuoro muuttui.');notice(r.to,'Vaihtopyyntö peruttu: työvuoro muuttui.')}}for(let r of db.releaseRequests||[])if(r.status==='pending'&&!releasableOffer(byId(db.shifts,r.shiftId),r.worker))r.status='cancelled'}
 // Backups are intended only for this demonstration, not production personal data.
 function exportBackup(){if(isAdmin())downloadBlob(JSON.stringify({format:'heli-demo-backup-1',data:db},null,2),'heli-esimerkkivarmuuskopio.json','application/json')}
-function importBackup(){if(!isAdmin())return;modal('Palauta testitiedot tiedostosta','<p class="warningbox">Korvaa tämän selaimen kaikki testitiedot. Käytä vain itse portaalista luotua esimerkkivarmuuskopiota.</p><input id="backupFile" type="file" accept=".json,application/json" required>','Palauta tiedosto',async()=>{let file=$('backupFile').files[0];if(!file||file.size>5000000)throw Error('Valitse alle 5 Mt:n JSON-varmuuskopio.');let data=JSON.parse(await file.text());if(data.format!=='heli-demo-backup-1'||!validBackup(data.data))throw Error('Tiedosto ei ole kelvollinen esimerkkivarmuuskopio.');if(!confirm('Korvataanko kaikki testitiedot?'))return false;db=data.data;role=null;person=null;tab='dashboard';return true})}
+function importBackup(){if(!isAdmin())return;modal('Palauta testitiedot tiedostosta','<p class="warningbox">Korvaa tämän selaimen kaikki testitiedot. Käytä vain itse portaalista luotua esimerkkivarmuuskopiota.</p><input id="backupFile" type="file" accept=".json,application/json" required>','Palauta tiedosto',async()=>{let file=$('backupFile').files[0];if(!file||file.size>5000000)throw Error('Valitse alle 5 Mt:n JSON-varmuuskopio.');let data=JSON.parse(await file.text());if(data.format!=='heli-demo-backup-1'||!validBackup(data.data))throw Error('Tiedosto ei ole kelvollinen esimerkkivarmuuskopio.');if(!confirm('Korvataanko kaikki testitiedot?'))return false;db=data.data;clearDemoIdentity();role=null;person=null;tab='dashboard';return true})}
 function validBackup(d){if(!d||!['sites','shifts','absences','notices','times','supplies','daysOff','history','offers','accounts','workdays','issues','swaps','corrections','releaseRequests'].every(k=>Array.isArray(d[k])))return false;let safeName=x=>typeof x==='string'&&/^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,34}$/u.test(x)&&!['admin','admin-emppu','constructor','prototype','__proto__'].includes(x.toLowerCase()),date=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x),clock=x=>typeof x==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(x);if(!d.accounts.every(a=>safeName(a.worker)&&typeof a.username==='string'&&typeof a.active==='boolean'&&typeof a.admin==='boolean')||new Set(d.accounts.map(a=>a.worker)).size!==d.accounts.length||!d.accounts.some(a=>a.active&&a.admin))return false;return d.shifts.every(s=>safeName(s.worker)&&date(s.date)&&clock(s.start)&&clock(s.end)&&s.start<s.end)&&d.offers.every(o=>date(o.date)&&clock(o.start)&&clock(o.end)&&Array.isArray(o.recipients)&&o.recipients.every(safeName))&&d.times.every(t=>safeName(t.worker)&&date(t.date)&&Number.isFinite(Date.parse(t.start))&&(!t.end||Number.isFinite(Date.parse(t.end))))}
 // Integrate with existing views and dispatch without replacing existing functionality.
 const originalTabs=tabs; // render adds management link separately because tabs is constant
@@ -492,5 +492,44 @@ const compactExtrasOriginal=extras;extras=function(){let t=document.createElemen
 // Keep disclosures open when a state change refreshes the same view.
 let compactRenderScope='';const compactRenderOriginal=render;render=function(){let scope=role?person+'|'+role+'|'+tab:'';let open=scope&&scope===compactRenderScope?[...document.querySelectorAll('#content details[data-compact-key][open]')].map(e=>e.dataset.compactKey):[];compactRenderOriginal();compactRenderScope=role?person+'|'+role+'|'+tab:'';if(scope===compactRenderScope)for(let e of document.querySelectorAll('#content details[data-compact-key]'))if(open.includes(e.dataset.compactKey))e.open=true};
 
-document.addEventListener('click',e=>{let b=e.target.closest('[data-action]');if(b){let a=b.dataset.action,x=b.dataset.id||'';localTransaction(()=>dispatch(a,x),{requireLock:['claimOffer','releaseClaim'].includes(a)})}});$('modalCancel').onclick=()=>$('modal').close();$('modal').addEventListener('close',()=>{if(!localBusy)try{const before=persistedRaw;readCurrent();if(before!==persistedRaw)render()}catch{}});$('reset').onclick=async()=>{if(localBusy||!confirm('Palautetaanko valmiit esittelytilanteet? Tämä korvaa kaikki tässä selaimessa tehdyt testimuutokset.'))return;localBusy=true;try{const reset=()=>{const fresh=seed(),raw=JSON.stringify(fresh);localStorage.setItem(key,raw);db=fresh;persistedRaw=raw;storageError=false;week=monday(today());month=today().slice(0,7);calMonth=month;calMode='week';tab='dashboard';if($('modal').open)$('modal').close();render();window.scrollTo(0,0)};if(lockedSupported())await navigator.locks.request(key+'-write',{mode:'exclusive'},reset);else reset()}catch(e){storageError=true;alert('Esimerkkitietojen palautus epäonnistui: '+e.message);render()}finally{localBusy=false}};window.addEventListener('storage',e=>{if(e.key===key&&!$('modal').open&&!localBusy){try{readCurrent();render()}catch{}}});render();const updateTopbar=()=>document.body.style.setProperty('--topbar',document.querySelector('.sitebar').offsetHeight+'px');updateTopbar();window.addEventListener('resize',updateTopbar);setInterval(updateClocks,1000);document.addEventListener('visibilitychange',updateClocks);window.addEventListener('pageshow',()=>{if(!localBusy&&!$('modal').open)try{readCurrent();render()}catch{}updateClocks()});
+
+// Demo-only identity persistence. Never persist password input or production credentials.
+const demoSessionKey=key+'-demo-session';
+let loginSelection='admin', demoIdentity=null;
+const authStamp=a=>a?.demo?'default-demo':String(a?.salt||'');
+function sessionRead(store){try{return store.getItem(demoSessionKey)}catch{return null}}
+function sessionWrite(store,value){try{store.setItem(demoSessionKey,JSON.stringify(value))}catch{}}
+function sessionRemove(store){try{store.removeItem(demoSessionKey)}catch{}}
+function demoChoice(w,r){return r==='admin'?(w==='Heli'?'admin':w==='Emppu'?'admin-emppu':'admin:'+w):w}
+function validDemoIdentity(v){if(!v||!['admin','employee'].includes(v.role))return false;let a=account(v.worker);return !!a?.active&&a.id===v.id&&authStamp(a)===v.stamp&&(v.role!=='admin'||a.admin)}
+function clearDemoIdentity(){demoIdentity=null;sessionWrite(sessionStorage,null);sessionRemove(localStorage)}
+function persistDemoIdentity(){let a=account(person);if(!a||!role)return;demoIdentity={id:a.id,worker:person,role,stamp:authStamp(a)};sessionWrite(sessionStorage,demoIdentity);sessionWrite(localStorage,demoIdentity)}
+function restoreDemoIdentity(){accountData();if(storageError)return;let raw=sessionRead(sessionStorage);if(raw===null)raw=sessionRead(localStorage);try{let v=JSON.parse(raw);if(validDemoIdentity(v)){demoIdentity=v;role=v.role;person=v.worker;loginSelection=demoChoice(person,role);sessionWrite(sessionStorage,v)}else if(v)clearDemoIdentity()}catch{clearDemoIdentity()}}
+const authRenderOriginal=render;
+render=function(){
+  const prevUser=$('loginUser'),prevPass=$('loginPassword');
+  const draft=prevUser&&prevPass?{user:prevUser.value,password:prevPass.value}:null;
+  if(role&&demoIdentity&&!validDemoIdentity(demoIdentity)){role=null;person=null;clearDemoIdentity()}
+  const signedBefore=!!role;
+  authRenderOriginal();
+  if(signedBefore&&!role)clearDemoIdentity();
+  if(!role){const user=$('loginUser'),pass=$('loginPassword');if(!user||!pass)return;
+    const preferred=draft?.user||loginSelection;
+    if([...user.options].some(o=>o.value===preferred))user.value=preferred;
+    loginSelection=user.value;
+    const fill=()=>{loginSelection=user.value;pass.value=loginAccount(user.value).a?.demo?DEMO_PASSWORD:''};
+    if(draft?.user===user.value)pass.value=draft.password;else fill();
+    user.addEventListener('change',fill);
+    pass.setAttribute('autocomplete','off');
+  }
+};
+const authDispatchOriginal=dispatch;
+dispatch=async function(a,x){
+  if(a==='logout'){if(role)loginSelection=demoChoice(person,role);clearDemoIdentity();return authDispatchOriginal(a,x)}
+  if(a==='login'){let result=await authDispatchOriginal(a,x);if(role){loginSelection=demoChoice(person,role);persistDemoIdentity()}return result}
+  return authDispatchOriginal(a,x)
+};
+restoreDemoIdentity();
+
+document.addEventListener('click',e=>{let b=e.target.closest('[data-action]');if(b){let a=b.dataset.action,x=b.dataset.id||'';localTransaction(()=>dispatch(a,x),{requireLock:['claimOffer','releaseClaim'].includes(a)})}});$('modalCancel').onclick=()=>$('modal').close();$('modal').addEventListener('close',()=>{if(!localBusy)try{const before=persistedRaw;readCurrent();if(before!==persistedRaw)render()}catch{}});$('reset').onclick=async()=>{if(localBusy||!confirm('Palautetaanko valmiit esittelytilanteet? Tämä korvaa kaikki tässä selaimessa tehdyt testimuutokset.'))return;localBusy=true;try{const reset=()=>{const fresh=seed(),raw=JSON.stringify(fresh);localStorage.setItem(key,raw);db=fresh;persistedRaw=raw;storageError=false;week=monday(today());month=today().slice(0,7);calMonth=month;calMode='week';tab='dashboard';if($('modal').open)$('modal').close();render();window.scrollTo(0,0)};if(lockedSupported())await navigator.locks.request(key+'-write',{mode:'exclusive'},reset);else reset()}catch(e){storageError=true;alert('Esimerkkitietojen palautus epäonnistui: '+e.message);render()}finally{localBusy=false}};window.addEventListener('storage',e=>{if(e.key===key&&!$('modal').open&&!localBusy){try{readCurrent();render()}catch{}}});render();const updateTopbar=()=>document.body.style.setProperty('--topbar',document.querySelector('.sitebar').offsetHeight+'px');updateTopbar();window.addEventListener('resize',updateTopbar);setInterval(updateClocks,1000);document.addEventListener('visibilitychange',updateClocks);window.addEventListener('pageshow',()=>{if(!localBusy&&!$('modal').open)try{const before=persistedRaw;readCurrent();if(before!==persistedRaw)render()}catch{}updateClocks()});
 </script></body></html>
