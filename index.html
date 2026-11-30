@@ -517,19 +517,34 @@ render=function(){
     const preferred=draft?.user||loginSelection;
     if([...user.options].some(o=>o.value===preferred))user.value=preferred;
     loginSelection=user.value;
-    const fill=()=>{loginSelection=user.value;pass.value=loginAccount(user.value).a?.demo?DEMO_PASSWORD:''};
-    if(draft?.user===user.value)pass.value=draft.password;else fill();
-    user.addEventListener('change',fill);
-    pass.setAttribute('autocomplete','off');
+    const fill=(preserve=false)=>{
+      loginSelection=user.value;
+      const demo=loginAccount(user.value).a?.demo===true;
+      // The public demo password is not a real credential. Avoid native password autofill for these accounts.
+      pass.type=demo?'text':'password';
+      pass.readOnly=demo;
+      pass.setAttribute('autocomplete',demo?'off':'current-password');
+      pass.setAttribute('autocapitalize','none');
+      pass.setAttribute('spellcheck','false');
+      pass.defaultValue=demo?DEMO_PASSWORD:'';
+      pass.value=demo?DEMO_PASSWORD:(preserve&&draft?.user===user.value?draft.password:'');
+    };
+    fill(true);
+    user.addEventListener('change',()=>fill(false));
+    user.addEventListener('input',()=>{if(loginSelection!==user.value)fill(false)});
   }
 };
 const authDispatchOriginal=dispatch;
 dispatch=async function(a,x){
   if(a==='logout'){if(role)loginSelection=demoChoice(person,role);clearDemoIdentity();return authDispatchOriginal(a,x)}
-  if(a==='login'){let result=await authDispatchOriginal(a,x);if(role){loginSelection=demoChoice(person,role);persistDemoIdentity()}return result}
+  if(a==='login'){const u=$('loginUser'),p=$('loginPassword');if(u&&p&&loginAccount(u.value).a?.demo===true)p.value=DEMO_PASSWORD;let result=await authDispatchOriginal(a,x);if(role){loginSelection=demoChoice(person,role);persistDemoIdentity()}return result}
   return authDispatchOriginal(a,x)
 };
 restoreDemoIdentity();
+// Restore the public demo field if a browser restores an old form value on resume.
+function restoreDemoPasswordField(){if(role)return;const u=$('loginUser'),p=$('loginPassword');if(u&&p&&loginAccount(u.value).a?.demo===true){p.type='text';p.readOnly=true;p.defaultValue=DEMO_PASSWORD;p.value=DEMO_PASSWORD}}
+window.addEventListener('pageshow',restoreDemoPasswordField);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)restoreDemoPasswordField()});
 
 document.addEventListener('click',e=>{let b=e.target.closest('[data-action]');if(b){let a=b.dataset.action,x=b.dataset.id||'';localTransaction(()=>dispatch(a,x),{requireLock:['claimOffer','releaseClaim'].includes(a)})}});$('modalCancel').onclick=()=>$('modal').close();$('modal').addEventListener('close',()=>{if(!localBusy)try{const before=persistedRaw;readCurrent();if(before!==persistedRaw)render()}catch{}});$('reset').onclick=async()=>{if(localBusy||!confirm('Palautetaanko valmiit esittelytilanteet? Tämä korvaa kaikki tässä selaimessa tehdyt testimuutokset.'))return;localBusy=true;try{const reset=()=>{const fresh=seed(),raw=JSON.stringify(fresh);localStorage.setItem(key,raw);db=fresh;persistedRaw=raw;storageError=false;week=monday(today());month=today().slice(0,7);calMonth=month;calMode='week';tab='dashboard';if($('modal').open)$('modal').close();render();window.scrollTo(0,0)};if(lockedSupported())await navigator.locks.request(key+'-write',{mode:'exclusive'},reset);else reset()}catch(e){storageError=true;alert('Esimerkkitietojen palautus epäonnistui: '+e.message);render()}finally{localBusy=false}};window.addEventListener('storage',e=>{if(e.key===key&&!$('modal').open&&!localBusy){try{readCurrent();render()}catch{}}});render();const updateTopbar=()=>document.body.style.setProperty('--topbar',document.querySelector('.sitebar').offsetHeight+'px');updateTopbar();window.addEventListener('resize',updateTopbar);setInterval(updateClocks,1000);document.addEventListener('visibilitychange',updateClocks);window.addEventListener('pageshow',()=>{if(!localBusy&&!$('modal').open)try{const before=persistedRaw;readCurrent();if(before!==persistedRaw)render()}catch{}updateClocks()});
 </script></body></html>
